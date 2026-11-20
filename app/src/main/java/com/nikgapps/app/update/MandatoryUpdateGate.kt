@@ -26,21 +26,27 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.nikgapps.app.utils.constants.ApplicationConstants
 import com.nikgapps.app.utils.network.VersionFetcher
+import com.nikgapps.app.utils.worker.DownloadWorker
 import com.nikgapps.dumps.getCurrentVersion
 import com.nikgapps.dumps.installApk
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
 import java.util.UUID
 
 @Composable
@@ -51,6 +57,8 @@ fun MandatoryUpdateGate(
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val scope = rememberCoroutineScope()
     val currentVersion = remember { getCurrentVersion(context) }
     var checking by remember(enabled) { mutableStateOf(enabled) }
     var latestVersion by remember(enabled) { mutableStateOf<String?>(null) }
@@ -74,22 +82,12 @@ fun MandatoryUpdateGate(
     LaunchedEffect(downloadId) {
         val id = downloadId ?: return@LaunchedEffect
         val manager = WorkManager.getInstance(context)
-        while (true) {
-            val info = withContext(Dispatchers.IO) { manager.getWorkInfoById(id).get() }
-            if (info == null) {
-                delay(350)
-                continue
+        val info = manager.getWorkInfoByIdFlow(id).filterNotNull()
+            .onEach { downloadState = it.state }.first { it.state.isFinished }
+        if (info.state == WorkInfo.State.SUCCEEDED && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            info.outputData.getString(DownloadWorker.OUTPUT_APK_PATH_KEY)?.let { path ->
+                installApk(context, path)
             }
-            downloadState = info.state
-            if (info.state.isFinished) {
-                if (info.state == WorkInfo.State.SUCCEEDED) {
-                    latestVersion?.let { version ->
-                        installApk(context, AppUpdateManager.downloadedApk(context, version).absolutePath)
-                    }
-                }
-                break
-            }
-            delay(350)
         }
     }
 
@@ -112,11 +110,18 @@ fun MandatoryUpdateGate(
                 downloadState = downloadState,
                 onUpdate = {
                     val version = latestVersion ?: return@MandatoryUpdateScreen
-                    downloadId = AppUpdateManager.enqueueDownload(
-                        context,
-                        version,
-                        ApplicationConstants.getNikGappsAppDownloadUrl(version)
-                    )
+                    downloadState = WorkInfo.State.ENQUEUED
+                    scope.launch {
+                        try {
+                            downloadId = AppUpdateManager.enqueueDownload(
+                                context, version, ApplicationConstants.getNikGappsAppDownloadUrl(version)
+                            )
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            downloadState = WorkInfo.State.FAILED
+                        }
+                    }
                 },
                 onOpenSettings = onOpenSettings
             )

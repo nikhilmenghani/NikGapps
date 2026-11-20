@@ -17,6 +17,7 @@ import com.nikgapps.app.data.BuildQuotaRepository
 import com.nikgapps.app.data.GithubPrefs
 import com.nikgapps.app.data.verifiedCompressionLevel
 import com.nikgapps.app.data.verifiedZipFilenameTimestamp
+import com.nikgapps.app.utils.NotificationUtility
 import com.nikgapps.app.utils.network.GitHubBuildAuth
 import com.nikgapps.app.registry.*
 import kotlinx.coroutines.CancellationException
@@ -208,6 +209,7 @@ class BuildZipWorker(context: Context, params: WorkerParameters) : CoroutineWork
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle("Building NikGapps ZIP")
             .setContentText(label).setOnlyAlertOnce(true).setOngoing(true)
+            .setContentIntent(NotificationUtility.openAppIntent(applicationContext))
             .setProgress(total.coerceAtLeast(1), completed.coerceAtLeast(0), total <= 0).build()
         return ForegroundInfo(
             NOTIFICATION_ID,

@@ -22,9 +22,7 @@ object NotificationUtility {
 
     const val CHANNEL_ID = "progress_channel_id"
     const val NOTIFICATION_ID = 1
-    const val UPDATE_AVAILABLE_NOTIFICATION_ID = 2202
-    const val UPDATE_READY_NOTIFICATION_ID = 2203
-    const val UPDATE_DOWNLOAD_NOTIFICATION_ID = 2204
+    private const val UPDATE_NOTIFICATION_ID = 2202
     private const val UPDATE_CHANNEL_ID = "app_updates"
 
     fun startFileDownload(context: Context) {
@@ -96,50 +94,71 @@ object NotificationUtility {
         }
     }
 
-    @SuppressLint("MissingPermission")
-    fun showUpdateAvailable(context: Context, version: String, downloadUrl: String) {
-        createNotificationChannel(context, "App updates", "New versions and installation status",
-            NotificationManager.IMPORTANCE_DEFAULT, UPDATE_CHANNEL_ID)
+    fun openAppIntent(context: Context): PendingIntent = PendingIntent.getActivity(
+        context, 0, Intent(context, MainActivity::class.java).apply {
+            action = Intent.ACTION_MAIN
+            addCategory(Intent.CATEGORY_LAUNCHER)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }, PendingIntent.FLAG_IMMUTABLE
+    )
+
+    fun showUpdateAvailable(context: Context, version: String) = postUpdate(
+        context, updateNotification(context)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle("NikGapps v$version is available")
+            .setContentText("Download the app update to install it.")
+            .addAction(android.R.drawable.stat_sys_download, "Update", downloadIntent(context, version))
+    )
+
+    fun showUpdateProgress(context: Context, version: String, status: String, progress: Int? = null) = postUpdate(
+        context, updateNotification(context)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle("Downloading NikGapps v$version")
+            .setContentText(status)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setOngoing(true)
+            .setProgress(100, progress ?: 0, progress == null)
+    )
+
+    fun showUpdateFailed(context: Context, version: String) = postUpdate(
+        context, updateNotification(context)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle("Couldn't download NikGapps v$version")
+            .setContentText("Tap Retry to download the update again.")
+            .addAction(android.R.drawable.stat_sys_download, "Retry", downloadIntent(context, version))
+    )
+
+    fun showUpdateReady(context: Context, version: String) {
         val intent = Intent(context, MainActivity::class.java).apply {
-            action = UpdateActionReceiver.ACTION_DOWNLOAD
+            action = UpdateActionReceiver.ACTION_INSTALL
             putExtra(UpdateActionReceiver.EXTRA_VERSION, version)
-            putExtra(UpdateActionReceiver.EXTRA_URL, downloadUrl)
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
         val action = PendingIntent.getActivity(context, version.hashCode(), intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val notification = NotificationCompat.Builder(context, UPDATE_CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle("NikGapps v$version is available")
-            .setContentText("Tap once to download and open the installer")
-            .setContentIntent(action).addAction(android.R.drawable.stat_sys_download, "Download & install", action)
-            .setAutoCancel(true).setOnlyAlertOnce(true).build()
-        runCatching { NotificationManagerCompat.from(context).notify(UPDATE_AVAILABLE_NOTIFICATION_ID, notification) }
-    }
-
-    @SuppressLint("MissingPermission")
-    fun showUpdateReady(context: Context, version: String, apkPath: String) {
-        createNotificationChannel(context, "App updates", "New versions and installation status",
-            NotificationManager.IMPORTANCE_DEFAULT, UPDATE_CHANNEL_ID)
-        val intent = Intent(context, MainActivity::class.java).apply {
-            action = UpdateActionReceiver.ACTION_INSTALL
-            putExtra(UpdateActionReceiver.EXTRA_APK_PATH, apkPath)
-            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-        }
-        val action = PendingIntent.getActivity(context, apkPath.hashCode(), intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val notification = NotificationCompat.Builder(context, UPDATE_CHANNEL_ID)
+        postUpdate(context, updateNotification(context)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setContentTitle("NikGapps v$version is ready")
             .setContentText("Tap to review and install")
             .setContentIntent(action).addAction(android.R.drawable.stat_sys_download_done, "Install", action)
-            .setAutoCancel(true).build()
-        runCatching {
-            NotificationManagerCompat.from(context).apply {
-                cancel(UPDATE_DOWNLOAD_NOTIFICATION_ID)
-                notify(UPDATE_READY_NOTIFICATION_ID, notification)
-            }
-        }
+            .setAutoCancel(true))
+    }
+
+    private fun downloadIntent(context: Context, version: String): PendingIntent = PendingIntent.getBroadcast(
+        context, version.hashCode(), Intent(context, UpdateActionReceiver::class.java).apply {
+            action = UpdateActionReceiver.ACTION_DOWNLOAD
+            putExtra(UpdateActionReceiver.EXTRA_VERSION, version)
+        }, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
+    private fun updateNotification(context: Context) = NotificationCompat.Builder(context, UPDATE_CHANNEL_ID)
+        .setContentIntent(openAppIntent(context)).setOnlyAlertOnce(true)
+
+    @SuppressLint("MissingPermission")
+    private fun postUpdate(context: Context, notification: NotificationCompat.Builder) {
+        createNotificationChannel(context, "App updates", "New versions and installation status",
+            NotificationManager.IMPORTANCE_DEFAULT, UPDATE_CHANNEL_ID)
+        runCatching { NotificationManagerCompat.from(context).notify(UPDATE_NOTIFICATION_ID, notification.build()) }
     }
 }
 

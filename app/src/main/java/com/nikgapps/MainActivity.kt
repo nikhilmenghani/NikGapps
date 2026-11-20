@@ -5,10 +5,7 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.core.app.NotificationManagerCompat
-import androidx.lifecycle.Observer
-import androidx.work.WorkInfo
-import androidx.work.WorkManager
+import androidx.lifecycle.lifecycleScope
 import com.nikgapps.app.presentation.theme.NikGappsTheme
 import com.nikgapps.app.presentation.navigation.ScreenNavigator
 import com.nikgapps.app.utils.permissions.Permissions
@@ -19,9 +16,10 @@ import com.nikgapps.app.update.AppUpdateManager
 import com.nikgapps.app.update.UpdateActionReceiver
 import com.nikgapps.app.analytics.AppAnalytics
 import com.nikgapps.app.utils.AppDiagnostics
-import com.nikgapps.app.utils.NotificationUtility
-import com.nikgapps.app.utils.worker.DownloadWorker
 import com.nikgapps.dumps.installApk
+import android.widget.Toast
+import kotlinx.coroutines.launch
+import java.io.File
 import kotlin.getValue
 
 class MainActivity : ComponentActivity() {
@@ -45,12 +43,12 @@ class MainActivity : ComponentActivity() {
                     ) { ScreenNavigator() }
                 }
             }
-            handleUpdateIntent(intent)
         } else {
             // Launch PermissionsActivity if any permissions are missing
             startActivity(Intent(this, PermissionsActivity::class.java))
             finish()
         }
+        handleUpdateIntent(intent)
     }
 
     override fun onStart() {
@@ -67,40 +65,25 @@ class MainActivity : ComponentActivity() {
     private fun handleUpdateIntent(updateIntent: Intent) {
         when (updateIntent.action) {
             UpdateActionReceiver.ACTION_DOWNLOAD -> {
-                val version = updateIntent.getStringExtra(UpdateActionReceiver.EXTRA_VERSION).orEmpty()
-                val url = updateIntent.getStringExtra(UpdateActionReceiver.EXTRA_URL).orEmpty()
-                if (version.isNotBlank() && url.isNotBlank()) {
-                    val workId = AppUpdateManager.enqueueDownload(this, version, url)
-                    val workInfo = WorkManager.getInstance(this).getWorkInfoByIdLiveData(workId)
-                    lateinit var observer: Observer<WorkInfo?>
-                    observer = Observer { info ->
-                        if (info?.state?.isFinished == true) {
-                            workInfo.removeObserver(observer)
-                            if (info.state == WorkInfo.State.SUCCEEDED && !isFinishing && !isDestroyed) {
-                                info.outputData.getString(DownloadWorker.OUTPUT_APK_PATH_KEY)
-                                    ?.takeIf(String::isNotBlank)
-                                    ?.let(::launchUpdateInstaller)
-                            }
-                        }
-                    }
-                    workInfo.observeForever(observer)
+                val version = updateIntent.getStringExtra(UpdateActionReceiver.EXTRA_VERSION) ?: return
+                lifecycleScope.launch {
+                    AppUpdateManager.downloadFromNotification(applicationContext, version)
                 }
             }
-            UpdateActionReceiver.ACTION_INSTALL -> updateIntent
-                .getStringExtra(UpdateActionReceiver.EXTRA_APK_PATH)
-                ?.takeIf(String::isNotBlank)
-                ?.let(::launchUpdateInstaller)
+            UpdateActionReceiver.ACTION_INSTALL -> {
+                val version = updateIntent.getStringExtra(UpdateActionReceiver.EXTRA_VERSION)
+                    ?: updateIntent.getStringExtra(UpdateActionReceiver.EXTRA_APK_PATH)?.let {
+                        File(it).name.removePrefix("NikGapps-v").removeSuffix(".apk")
+                    }
+                if (version != null && AppUpdateManager.isValidVersion(version)) {
+                    val apk = runCatching { AppUpdateManager.downloadedApk(this, version) }.getOrNull()
+                    if (apk != null) installApk(this, apk.absolutePath)
+                    else Toast.makeText(this, "Update file is unavailable", Toast.LENGTH_SHORT).show()
+                }
+            }
+            else -> return
         }
         updateIntent.action = null
-    }
-
-    private fun launchUpdateInstaller(apkPath: String) {
-        NotificationManagerCompat.from(this).apply {
-            cancel(NotificationUtility.UPDATE_AVAILABLE_NOTIFICATION_ID)
-            cancel(NotificationUtility.UPDATE_DOWNLOAD_NOTIFICATION_ID)
-            cancel(NotificationUtility.UPDATE_READY_NOTIFICATION_ID)
-        }
-        installApk(this, apkPath)
     }
 
     fun restartActivity() {

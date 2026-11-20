@@ -163,7 +163,6 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.navigation.NavHostController
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
-import androidx.lifecycle.Observer
 import com.nikgapps.MainActivity
 import com.nikgapps.App.Companion.globalClass
 import com.nikgapps.app.data.AndroidVersion
@@ -196,6 +195,7 @@ import com.nikgapps.app.utils.extensions.navigateWithState
 import com.nikgapps.app.utils.network.VersionFetcher.fetchLatestVersion
 import com.nikgapps.app.utils.network.VersionFetcher
 import com.nikgapps.app.utils.network.VersionFetcher.isNewer
+import com.nikgapps.app.utils.worker.DownloadWorker
 import com.nikgapps.dumps.getCurrentVersion
 import com.nikgapps.dumps.installApk
 import kotlinx.coroutines.Dispatchers
@@ -203,6 +203,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -395,35 +397,28 @@ fun HomeScreen(navController: NavHostController, floatingBarBottomPadding: Dp = 
     fun downloadUpdate() {
         showUpdateChangelog = false
         isDownloading = true
-        val destination = AppUpdateManager.downloadedApk(context, latestVersion)
-        val workId = AppUpdateManager.enqueueDownload(
-            context,
-            latestVersion,
-            getNikGappsAppDownloadUrl(latestVersion)
-        )
-        val workInfo = workManager.getWorkInfoByIdLiveData(workId)
-        lateinit var observer: Observer<WorkInfo?>
-        observer = Observer { info ->
-            when (info?.state) {
-                WorkInfo.State.SUCCEEDED -> {
-                    workInfo.removeObserver(observer)
-                    isDownloading = false
-                    if (
-                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                        context.packageManager.canRequestPackageInstalls()
-                    ) {
-                        installApk(context, destination.absolutePath)
+        projectScope.launch {
+            try {
+                val workId = AppUpdateManager.enqueueDownload(context, latestVersion, getNikGappsAppDownloadUrl(latestVersion))
+                val info = workManager.getWorkInfoByIdFlow(workId).filterNotNull().first { it.state.isFinished }
+                if (info.state == WorkInfo.State.SUCCEEDED) {
+                    val apkPath = info.outputData.getString(DownloadWorker.OUTPUT_APK_PATH_KEY)
+                    if (apkPath != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                        context.packageManager.canRequestPackageInstalls() &&
+                        context.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                        installApk(context, apkPath)
                     }
-                }
-                WorkInfo.State.FAILED -> {
-                    workInfo.removeObserver(observer)
-                    isDownloading = false
+                } else if (info.state == WorkInfo.State.FAILED) {
                     Toast.makeText(context, "Failed to download update", Toast.LENGTH_LONG).show()
                 }
-                else -> Unit
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                Toast.makeText(context, "Failed to download update", Toast.LENGTH_LONG).show()
+            } finally {
+                isDownloading = false
             }
         }
-        workInfo.observeForever(observer)
     }
 
         Scaffold(
