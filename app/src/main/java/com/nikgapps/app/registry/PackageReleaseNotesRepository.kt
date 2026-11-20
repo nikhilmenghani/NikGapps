@@ -1,11 +1,11 @@
 package com.nikgapps.app.registry
 
-import com.nikgapps.app.utils.network.NetworkClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.yaml.snakeyaml.LoaderOptions
 import org.yaml.snakeyaml.Yaml
@@ -17,12 +17,14 @@ import java.time.format.DateTimeFormatter
 import java.time.format.ResolverStyle
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 internal object PackageReleaseNotesRepository {
     // The same package changelog rendered by the NikGapps downloads page.
     private const val URL = "https://raw.githubusercontent.com/nikgapps/nikgapps.github.io/main/_data/changelogs.yaml"
     private const val MAX_BYTES = 256 * 1024
     private const val CACHE_TTL_MILLIS = 5 * 60 * 1000L
+    private val client = OkHttpClient.Builder().callTimeout(3, TimeUnit.SECONDS).build()
     private val cacheMutex = Mutex()
     private val ordinal = Regex("^(\\d{1,2})(?:st|nd|rd|th)\\b", RegexOption.IGNORE_CASE)
     private val dateFormats = listOf(DateTimeFormatter.ISO_LOCAL_DATE) +
@@ -42,7 +44,7 @@ internal object PackageReleaseNotesRepository {
                     return@withLock cached?.get(releaseDay).orEmpty()
                 }
                 try {
-                    val yamlText = NetworkClient.executeRequest(Request.Builder().url(URL).build()).use { response ->
+                    val yamlText = client.newCall(Request.Builder().url(URL).build()).execute().use { response ->
                         check(response.isSuccessful) { "Unable to load package release notes (${response.code})" }
                         val source = response.body.source()
                         require(!source.request(MAX_BYTES + 1L)) { "Package changelog is too large" }

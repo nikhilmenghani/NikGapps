@@ -180,6 +180,7 @@ import com.nikgapps.app.presentation.navigation.buildZipRoute
 import com.nikgapps.app.presentation.ui.component.HomeUpdateIndicator
 import com.nikgapps.app.registry.*
 import com.nikgapps.app.presentation.ui.component.RegistryReleaseBanner
+import com.nikgapps.app.presentation.ui.component.rememberRegistryReleaseNotice
 import com.nikgapps.app.registry.CatalogRepository
 import com.nikgapps.app.registry.catalogAndroidVersion
 import com.nikgapps.app.registry.duplicateCurrentProject
@@ -293,6 +294,7 @@ fun HomeScreen(navController: NavHostController, floatingBarBottomPadding: Dp = 
     var projectToDelete by remember { mutableStateOf<BuildProject?>(null) }
     var metadataByProject by remember { mutableStateOf<Map<String, RegistryMetadata>>(emptyMap()) }
     var updatesByProject by remember { mutableStateOf<Map<String, ProjectUpdate>>(emptyMap()) }
+    val releaseNotice = rememberRegistryReleaseNotice(isOnline, projects, updatesByProject, metadataByProject)
     var unavailableByProject by remember { mutableStateOf<Map<String, Set<String>>>(emptyMap()) }
     var projectDisplayOrder by remember { mutableStateOf<List<String>?>(null) }
     val membership = LocalAccountMembership.current
@@ -496,7 +498,6 @@ fun HomeScreen(navController: NavHostController, floatingBarBottomPadding: Dp = 
             if (projects.isEmpty()) {
                 Column(Modifier.fillMaxSize().padding(paddingValues)
                     .padding(bottom = floatingBarBottomPadding).padding(16.dp)) {
-                    RegistryReleaseBanner(isOnline, projects, updatesByProject)
                     RegistryProjectContent(registryRetryAt, Modifier.fillMaxWidth().weight(1f)) {
                         EmptyProjects(Modifier.fillMaxSize().padding(16.dp))
                     }
@@ -512,7 +513,7 @@ fun HomeScreen(navController: NavHostController, floatingBarBottomPadding: Dp = 
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     item(key = "release-notice") {
-                        RegistryReleaseBanner(isOnline, projects, updatesByProject)
+                        RegistryReleaseBanner(releaseNotice)
                     }
                     items(projectsInDisplayOrder(projects, projectDisplayOrder.orEmpty()), key = { it.id }) { project ->
                         val latestBuild = latestBuildRepository.get(project.id)
