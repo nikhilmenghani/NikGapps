@@ -514,11 +514,12 @@ fun HomeScreen(navController: NavHostController, floatingBarBottomPadding: Dp = 
                     }
                     val (outdatedProjects, activeProjects) = projectsInDisplayOrder(projects, projectDisplayOrder.orEmpty())
                         .partition { isProjectOutdated(unavailableByProject[it.id], updatesByProject[it.id]) }
-                    val projectCard: @Composable (BuildProject) -> Unit = { project ->
+                    val projectCard: @Composable (BuildProject, Modifier, Boolean) -> Unit = { project, modifier, interactive ->
                         val latestBuild = latestBuildRepository.get(project.id)
-                        Box(Modifier.padding(horizontal = 16.dp)) {
+                        Box(Modifier.padding(horizontal = 16.dp).then(modifier)) {
                         ProjectCard(
                             project = project,
+                            interactive = interactive,
                             onMenuVisibilityChanged = { visible ->
                                 if (visible) projectMenuId = project.id
                                 else if (projectMenuId == project.id) projectMenuId = null
@@ -593,13 +594,12 @@ fun HomeScreen(navController: NavHostController, floatingBarBottomPadding: Dp = 
                         )
                         }
                     }
-                    items(activeProjects, key = { it.id }) { project -> projectCard(project) }
+                    items(activeProjects, key = { it.id }) { project -> projectCard(project, Modifier, true) }
                     if (outdatedProjects.isNotEmpty()) {
                         item(key = "outdated-projects") {
-                            OutdatedProjectsSection(outdatedProjects.size) {
-                                outdatedProjects.forEach { project ->
-                                    key(project.id) { projectCard(project) }
-                                }
+                            OutdatedProjectsSection(outdatedProjects.size) { index, modifier, interactive ->
+                                val project = outdatedProjects[index]
+                                key(project.id) { projectCard(project, modifier, interactive) }
                             }
                         }
                     }
@@ -733,7 +733,8 @@ internal fun ProjectCard(
     onShareZip: (() -> Unit)?,
     onDuplicate: () -> Unit,
     onEdit: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    interactive: Boolean = true
 ) {
     var dismissUpdate by remember { mutableStateOf(false) }
     var dismissalReleaseId by remember { mutableStateOf<String?>(null) }
@@ -803,6 +804,7 @@ internal fun ProjectCard(
                 }
             }
             .combinedClickable(
+                enabled = interactive,
                 onClick = { if (outdated) actionsExpanded = !actionsExpanded else onOpen() },
                 onClickLabel = if (outdated) {
                     if (actionsExpanded) "Hide configuration details" else "Show configuration details"
