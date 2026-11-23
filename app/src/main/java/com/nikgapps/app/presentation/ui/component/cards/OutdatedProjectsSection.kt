@@ -135,19 +135,23 @@ internal fun OutdatedProjectsSection(
         dragging = false
     }
 
+    fun deckSwipe(open: Boolean, horizontalInset: Dp = 0.dp) =
+        Modifier.onVerticalSwipe(towardsDown = open, horizontalInset = horizontalInset, onDrag = ::drag) { completed, velocity ->
+            finishDrag(open, completed, velocity)
+        }
+
     val cornerRadius = 18.dp
+    val horizontalInset = 16.dp
     val shape = RoundedCornerShape(cornerRadius)
     val colors = MaterialTheme.colorScheme
     val layerCount = count.coerceAtMost(2)
 
     Layout(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().then(if (expanded) deckSwipe(false, horizontalInset) else Modifier),
         content = {
             ProjectGlassSurface(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(shape)
-                    .onVerticalSwipe(towardsDown = !expanded, onDrag = ::drag) { completed, velocity ->
-                        finishDrag(open = !expanded, completed = completed, velocity = velocity)
-                    }
+                modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalInset).clip(shape)
+                    .then(if (expanded) Modifier else deckSwipe(true))
                     .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
                     .clickable(
                         role = Role.Button,
@@ -186,13 +190,7 @@ internal fun OutdatedProjectsSection(
                 }
             }
             repeat(if (spread) count else layerCount) { index ->
-                val modifier = when {
-                    !spread -> Modifier.clearAndSetSemantics { hideFromAccessibility() }
-                    index == 0 && expanded -> Modifier.onVerticalSwipe(towardsDown = false, onDrag = ::drag) { completed, velocity ->
-                        finishDrag(open = false, completed = completed, velocity = velocity)
-                    }
-                    else -> Modifier
-                }
+                val modifier = if (spread) Modifier else Modifier.clearAndSetSemantics { hideFromAccessibility() }
                 projectCard(index, modifier, expanded)
             }
         }
@@ -243,13 +241,16 @@ private data class DeckCardClip(val top: Float) : Shape {
 
 private fun Modifier.onVerticalSwipe(
     towardsDown: Boolean,
+    horizontalInset: Dp,
     onDrag: (Float) -> Unit,
     onFinished: (Boolean, Float) -> Unit
-) = pointerInput(towardsDown) {
+) = pointerInput(towardsDown, horizontalInset) {
     val direction = if (towardsDown) 1 else -1
     val minDistance = 56.dp.toPx()
+    val inset = horizontalInset.toPx()
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
+        if (down.position.x < inset || down.position.x >= size.width - inset) return@awaitEachGesture
         var distance = 0f
         val start = awaitVerticalTouchSlopOrCancellation(down.id) { change, overSlop ->
             // Leave movement in the other direction available to the Projects list.
