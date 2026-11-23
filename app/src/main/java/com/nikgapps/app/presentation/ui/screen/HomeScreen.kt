@@ -8,6 +8,7 @@ import android.widget.Toast
 import com.nikgapps.app.network.RegistryProjectContent
 import com.nikgapps.app.registry.RegistryAvailability
 import com.nikgapps.app.presentation.ui.component.ProjectGlassSurface
+import com.nikgapps.app.presentation.ui.component.cards.OutdatedProjectsSection
 import com.nikgapps.app.presentation.ui.component.HeaderActionPill
 import com.nikgapps.app.presentation.ui.component.AdaptiveTopAppBar
 import com.nikgapps.app.presentation.ui.component.LocalAccountMembership
@@ -126,6 +127,7 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.key
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -510,7 +512,9 @@ fun HomeScreen(navController: NavHostController, floatingBarBottomPadding: Dp = 
                     item(key = "release-notice") {
                         RegistryReleaseBanner(releaseNotice)
                     }
-                    items(projectsInDisplayOrder(projects, projectDisplayOrder.orEmpty()), key = { it.id }) { project ->
+                    val (outdatedProjects, activeProjects) = projectsInDisplayOrder(projects, projectDisplayOrder.orEmpty())
+                        .partition { isProjectOutdated(unavailableByProject[it.id], updatesByProject[it.id]) }
+                    val projectCard: @Composable (BuildProject) -> Unit = { project ->
                         val latestBuild = latestBuildRepository.get(project.id)
                         Box(Modifier.padding(horizontal = 16.dp)) {
                         ProjectCard(
@@ -587,6 +591,16 @@ fun HomeScreen(navController: NavHostController, floatingBarBottomPadding: Dp = 
                                 projectToDelete = project
                             }
                         )
+                        }
+                    }
+                    items(activeProjects, key = { it.id }) { project -> projectCard(project) }
+                    if (outdatedProjects.isNotEmpty()) {
+                        item(key = "outdated-projects") {
+                            OutdatedProjectsSection(outdatedProjects.size) {
+                                outdatedProjects.forEach { project ->
+                                    key(project.id) { projectCard(project) }
+                                }
+                            }
                         }
                     }
                 }
@@ -766,7 +780,7 @@ internal fun ProjectCard(
         onDispose { onMenuVisibilityChanged(false) }
     }
     var menuTouch by remember { mutableStateOf(Offset.Zero) }
-    val outdated = unavailable?.isNotEmpty() == true || update?.kind == ProjectUpdateKind.INCOMPATIBLE
+    val outdated = isProjectOutdated(unavailable, update)
     val liquidGlass = DisplayPrefs.useLiquidGlass
     val lightGlass = liquidGlass && MaterialTheme.colorScheme.background.luminance() >= .5f
     val canBuild = project.selectedAppIds.isNotEmpty() && unavailable?.isEmpty() == true && !outdated

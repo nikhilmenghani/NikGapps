@@ -2,10 +2,13 @@ package com.nikgapps.app.registry
 
 import com.nikgapps.app.data.BuildProject
 
+internal fun isProjectOutdated(unavailable: Set<String>?, update: ProjectUpdate?): Boolean =
+    unavailable?.isNotEmpty() == true || update?.kind == ProjectUpdateKind.INCOMPATIBLE
+
 /** Classify once before revealing cards; refreshed status must not move visible projects. */
 fun initialProjectDisplayOrder(projects: List<BuildProject>, unavailable: Map<String, Set<String>>,
     updates: Map<String, ProjectUpdate>): List<String> = projects.sortedBy {
-    unavailable[it.id]?.isNotEmpty() == true || updates[it.id]?.kind == ProjectUpdateKind.INCOMPATIBLE
+    isProjectOutdated(unavailable[it.id], updates[it.id])
 }.map { it.id }
 
 /** Keep existing positions, drop deleted projects and append newly created ones. */
