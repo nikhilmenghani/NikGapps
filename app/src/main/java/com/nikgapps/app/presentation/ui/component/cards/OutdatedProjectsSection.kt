@@ -1,12 +1,12 @@
 package com.nikgapps.app.presentation.ui.component.cards
 
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitVerticalDragOrCancellation
 import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
-import androidx.compose.foundation.gestures.verticalDrag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,24 +24,27 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -50,37 +53,85 @@ import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.nikgapps.app.presentation.ui.component.ProjectGlassSurface
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @Composable
 internal fun OutdatedProjectsSection(
     count: Int,
+    onReboundChanged: (Dp) -> Unit = {},
     projectCard: @Composable (index: Int, modifier: Modifier, interactive: Boolean) -> Unit
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     var reveal by remember { mutableFloatStateOf(if (expanded) 1f else 0f) }
     var dragging by remember { mutableStateOf(false) }
-    val dragDistance = with(LocalDensity.current) { 96.dp.toPx() }
+    var releaseVelocity by remember { mutableFloatStateOf(0f) }
+    var reboundPeak by remember { mutableStateOf(0.dp) }
+    var reboundOffset by remember { mutableStateOf(0.dp) }
+    val dragDistance = with(LocalDensity.current) { 176.dp.toPx() }
     val spread by remember { derivedStateOf { expanded || reveal > 0f } }
+    val reportRebound by rememberUpdatedState(onReboundChanged)
+
+    DisposableEffect(Unit) {
+        onDispose { reportRebound(0.dp) }
+    }
+
+    fun updateRebound(value: Dp) {
+        reboundOffset = value
+        reportRebound(value)
+    }
+
     LaunchedEffect(expanded, dragging) {
         if (!dragging) {
-            val target = if (expanded) 1f else 0f
-            animate(reveal, target, animationSpec = tween(240)) { value, _ ->
-                if (!dragging) reveal = value
+            val opening = expanded
+            val target = if (opening) 1f else 0f
+            val peak = reboundPeak
+            coroutineScope {
+                var bounced = false
+                animate(
+                    initialValue = reveal,
+                    targetValue = target,
+                    initialVelocity = releaseVelocity,
+                    animationSpec = spring(dampingRatio = 0.62f, stiffness = 105f, visibilityThreshold = 0.001f)
+                ) { value, _ ->
+                    if (!dragging && expanded == opening) {
+                        reveal = value
+                        val reachedTarget = if (opening) value >= target else value <= target
+                        if (!bounced && reachedTarget && peak != 0.dp) {
+                            bounced = true
+                            launch {
+                                // One spring pulse in the swipe direction as the deck reaches its target.
+                                animate(0f, 0f, initialVelocity = 32f,
+                                    animationSpec = spring(dampingRatio = 1f, stiffness = 144f, visibilityThreshold = 0.001f)
+                                ) { fraction, _ ->
+                                    if (!dragging && expanded == opening) {
+                                        updateRebound(peak * fraction.coerceIn(0f, 1f))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 
     fun drag(delta: Float) {
         dragging = true
-        reveal = (reveal + delta / dragDistance).coerceIn(0f, 1f)
+        if (reboundOffset != 0.dp) updateRebound(0.dp)
+        reveal = (reveal + delta / dragDistance).coerceIn(0f, 1.3f)
     }
 
-    fun finishDrag(open: Boolean, completed: Boolean) {
+    fun finishDrag(open: Boolean, completed: Boolean, velocity: Float) {
         if (completed) expanded = open
+        releaseVelocity = (velocity / dragDistance).coerceIn(-6f, 6f)
+        val swipeInDirection = if (open) releaseVelocity.coerceAtLeast(0f) else releaseVelocity.coerceAtMost(0f)
+        reboundPeak = if (completed) 10.dp * (swipeInDirection / 6f) else 0.dp
         dragging = false
     }
 
@@ -90,18 +141,23 @@ internal fun OutdatedProjectsSection(
     val layerCount = count.coerceAtMost(2)
 
     Layout(
-        modifier = Modifier.fillMaxWidth().clipToBounds(),
+        modifier = Modifier.fillMaxWidth(),
         content = {
             ProjectGlassSurface(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(shape)
-                    .onVerticalSwipe(towardsDown = !expanded, onDrag = ::drag) { completed ->
-                        finishDrag(open = !expanded, completed = completed)
+                    .onVerticalSwipe(towardsDown = !expanded, onDrag = ::drag) { completed, velocity ->
+                        finishDrag(open = !expanded, completed = completed, velocity = velocity)
                     }
                     .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
                     .clickable(
                         role = Role.Button,
                         onClickLabel = if (expanded) "Collapse outdated projects" else "Expand outdated projects"
-                    ) { expanded = !expanded },
+                    ) {
+                        updateRebound(0.dp)
+                        releaseVelocity = 0f
+                        reboundPeak = if (expanded) (-4).dp else 4.dp
+                        expanded = !expanded
+                    },
                 shape = shape
             ) {
                 Row(
@@ -132,8 +188,8 @@ internal fun OutdatedProjectsSection(
             repeat(if (spread) count else layerCount) { index ->
                 val modifier = when {
                     !spread -> Modifier.clearAndSetSemantics { hideFromAccessibility() }
-                    index == 0 && expanded -> Modifier.onVerticalSwipe(towardsDown = false, onDrag = ::drag) { completed ->
-                        finishDrag(open = false, completed = completed)
+                    index == 0 && expanded -> Modifier.onVerticalSwipe(towardsDown = false, onDrag = ::drag) { completed, velocity ->
+                        finishDrag(open = false, completed = completed, velocity = velocity)
                     }
                     else -> Modifier
                 }
@@ -147,7 +203,10 @@ internal fun OutdatedProjectsSection(
         val gap = 12.dp.roundToPx()
         val layerStep = 5.dp.roundToPx()
         val headerCornerDepth = cornerRadius.roundToPx()
-        val progress = reveal
+        val endpoint = reveal.coerceIn(0f, 1f)
+        // Keep the spring's rebound visible without letting a hard fling spread the deck too far.
+        val progress = endpoint + ((reveal - endpoint) * 0.3f).coerceIn(-0.06f, 0.06f)
+        val offset = reboundOffset.roundToPx()
         var nextRowY = header.height + gap
         var height = header.height
         val positions = cards.mapIndexed { index, card ->
@@ -164,15 +223,15 @@ internal fun OutdatedProjectsSection(
                 val z = (cards.size - index).toFloat()
                 if (y < headerCornerDepth) {
                     // Taller cards in the deck can extend into the header's rounded corners.
-                    card.placeRelativeWithLayer(0, y, zIndex = z) {
+                    card.placeRelativeWithLayer(0, y + offset, zIndex = z) {
                         clip = true
                         this.shape = DeckCardClip((headerCornerDepth - y).toFloat())
                     }
                 } else {
-                    card.placeRelative(0, y, zIndex = z)
+                    card.placeRelative(0, y + offset, zIndex = z)
                 }
             }
-            header.placeRelative(0, 0, zIndex = cards.size + 1f)
+            header.placeRelative(0, offset, zIndex = cards.size + 1f)
         }
     }
 }
@@ -185,10 +244,10 @@ private data class DeckCardClip(val top: Float) : Shape {
 private fun Modifier.onVerticalSwipe(
     towardsDown: Boolean,
     onDrag: (Float) -> Unit,
-    onFinished: (Boolean) -> Unit
+    onFinished: (Boolean, Float) -> Unit
 ) = pointerInput(towardsDown) {
     val direction = if (towardsDown) 1 else -1
-    val minDistance = 32.dp.toPx()
+    val minDistance = 56.dp.toPx()
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
         var distance = 0f
@@ -200,17 +259,32 @@ private fun Modifier.onVerticalSwipe(
             }
         } ?: return@awaitEachGesture
         var completed = false
+        var velocity = 0f
+        val tracker = VelocityTracker()
+        tracker.addPosition(down.uptimeMillis, Offset.Zero)
+        tracker.addPosition(start.uptimeMillis, Offset(0f, distance * direction))
         try {
             onDrag(distance * direction)
-            val released = verticalDrag(start.id) { change ->
+            var lastChange = start
+            while (true) {
+                val change = awaitVerticalDragOrCancellation(lastChange.id) ?: break
+                if (!change.pressed) {
+                    val holdTime = change.uptimeMillis - lastChange.uptimeMillis
+                    if (holdTime < 60L) velocity = tracker.calculateVelocity().y
+                    val projectedDistance = distance + (velocity * direction * 0.06f)
+                        .coerceIn(-minDistance / 2f, minDistance / 2f)
+                    completed = distance >= minDistance / 2f && projectedDistance >= minDistance
+                    break
+                }
                 val delta = change.positionChange().y
                 distance += delta * direction
+                tracker.addPosition(change.uptimeMillis, Offset(0f, distance * direction))
                 onDrag(delta)
                 change.consume()
+                lastChange = change
             }
-            completed = released && distance >= minDistance
         } finally {
-            onFinished(completed)
+            onFinished(completed, velocity)
         }
     }
 }

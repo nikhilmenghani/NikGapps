@@ -301,6 +301,7 @@ fun HomeScreen(navController: NavHostController, floatingBarBottomPadding: Dp = 
     val releaseNotice = rememberRegistryReleaseNotice(isOnline, projects, updatesByProject, metadataByProject)
     var unavailableByProject by remember { mutableStateOf<Map<String, Set<String>>>(emptyMap()) }
     var projectDisplayOrder by remember { mutableStateOf<List<String>?>(null) }
+    var projectReboundOffset by remember { mutableStateOf(0.dp) }
     val membership = LocalAccountMembership.current
     val isElite = membership.isElite
     val eliteMembershipResolved = membership.resolved
@@ -594,10 +595,13 @@ fun HomeScreen(navController: NavHostController, floatingBarBottomPadding: Dp = 
                         )
                         }
                     }
-                    items(activeProjects, key = { it.id }) { project -> projectCard(project, Modifier, true) }
+                    items(activeProjects, key = { it.id }) { project ->
+                        val rebound = Modifier.absoluteOffset { IntOffset(0, projectReboundOffset.roundToPx()) }
+                        projectCard(project, rebound, true)
+                    }
                     if (outdatedProjects.isNotEmpty()) {
                         item(key = "outdated-projects") {
-                            OutdatedProjectsSection(outdatedProjects.size) { index, modifier, interactive ->
+                            OutdatedProjectsSection(outdatedProjects.size, onReboundChanged = { projectReboundOffset = it }) { index, modifier, interactive ->
                                 val project = outdatedProjects[index]
                                 key(project.id) { projectCard(project, modifier, interactive) }
                             }
