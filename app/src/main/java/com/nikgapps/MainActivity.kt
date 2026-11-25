@@ -1,12 +1,19 @@
 package com.nikgapps
 
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Picture
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.lifecycleScope
 import com.nikgapps.app.presentation.theme.NikGappsTheme
+import com.nikgapps.app.presentation.ui.component.LocalSystemStartupLogo
 import com.nikgapps.app.presentation.navigation.ScreenNavigator
 import com.nikgapps.app.utils.permissions.Permissions
 import com.nikgapps.App.Companion.globalClass
@@ -35,12 +42,36 @@ class MainActivity : ComponentActivity() {
             "android_api" to Build.VERSION.SDK_INT
         ))
         if (Permissions.hasAllRequiredPermissions(this)) {
+            val startupIcon = mutableStateOf<ImageBitmap?>(null)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                splashScreen.setOnExitAnimationListener { splash ->
+                    val icon = splash.iconView
+                    val width = icon?.width ?: 0
+                    val height = icon?.height ?: 0
+                    if (icon != null && width > 0 && height > 0) {
+                        startupIcon.value = runCatching {
+                            val picture = Picture()
+                            try {
+                                icon.draw(picture.beginRecording(width, height))
+                            } finally {
+                                picture.endRecording()
+                            }
+                            Bitmap.createBitmap(picture).asImageBitmap()
+                        }.getOrNull()
+                    }
+                    // Keep the platform splash over the first frame using the captured icon.
+                    val decor = window.decorView
+                    decor.postOnAnimation { decor.postOnAnimation { splash.remove() } }
+                }
+            }
             setContent {
-                NikGappsTheme {
-                    AppLock(
-                        enabled = globalClass.preferencesManager.displayPrefs.biometricLockEnabled && canUseAppLock(this@MainActivity),
-                        activity = this@MainActivity
-                    ) { ScreenNavigator() }
+                CompositionLocalProvider(LocalSystemStartupLogo provides startupIcon.value) {
+                    NikGappsTheme {
+                        AppLock(
+                            enabled = globalClass.preferencesManager.displayPrefs.biometricLockEnabled && canUseAppLock(this@MainActivity),
+                            activity = this@MainActivity
+                        ) { ScreenNavigator() }
+                    }
                 }
             }
         } else {
