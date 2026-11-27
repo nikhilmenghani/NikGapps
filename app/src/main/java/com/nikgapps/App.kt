@@ -35,6 +35,7 @@ class App: Application() {
         com.nikgapps.app.registry.RegistryDelivery.userToken = { com.nikgapps.app.data.GithubPrefs.token }
         com.nikgapps.app.registry.RegistryAvailability.initialize(this)
         AppAnalytics.initialize(this)
+        CoroutineScope(Dispatchers.IO).launch { com.nikgapps.app.analytics.BuildCompletionReporter.schedulePending(this@App) }
         AppUpdateManager.scheduleChecks(this, UpdatePrefs.intervalHours)
         com.nikgapps.app.utils.worker.RegistryReleaseWorker.schedule(this)
     }

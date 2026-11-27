@@ -131,7 +131,13 @@ fun BuildZipScreen(projectId: String, navController: NavHostController, latestRe
                     ?: operationPreferences.getString("publication:${info.id}", null)
                 pendingSource = if (saved == null) info.outputData.getString(BuildZipWorker.KEY_PENDING_SOURCE) else null
                 existingName = info.outputData.getString(BuildZipWorker.KEY_EXISTING_NAME)
-                if (pendingSource != null) {
+                val completionError = operationPreferences.getString("completion-error:${info.id}", null)
+                if (completionError != null) {
+                    pendingSource = null
+                    stage = BuildStage.FAILED
+                    val message = com.nikgapps.app.analytics.BuildCompletionException(completionError).message!!
+                    if (logs.lastOrNull() != message) logs += message
+                } else if (pendingSource != null) {
                     stage = BuildStage.AWAITING_FILE_CHOICE
                 } else {
                     location = saved ?: info.outputData.getString(BuildZipWorker.KEY_LOCATION)
@@ -195,13 +201,7 @@ fun BuildZipScreen(projectId: String, navController: NavHostController, latestRe
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 when (stage) {
                     BuildStage.RUNNING -> {
-                        val overall = when {
-                            total <= 0 -> null
-                            operationLabel.startsWith("Saving ZIP") -> 0.98f
-                            operationLabel.startsWith("Assembling") -> 0.95f
-                            else -> (0.9f * (completed + (operationProgress ?: 0f)) / total)
-                                .coerceIn(0f, 0.9f)
-                        }
+                        val overall = BuildZipWorker.overallBuildProgress(operationLabel, completed, total, operationProgress)
                         Text("Overall build progress" + (overall?.let { " · ~${(it * 100).toInt()}%" } ?: ""),
                             style = MaterialTheme.typography.labelMedium)
                         overall?.let { value ->
@@ -376,8 +376,13 @@ fun BuildZipScreen(projectId: String, navController: NavHostController, latestRe
                         }.onFailure { error ->
                             publishing = false
                             if (error is kotlinx.coroutines.CancellationException) throw error
-                            logs += "Unable to save ZIP: ${error.message}"
-                            saveFailure = "Unable to save ZIP: ${error.message}. Your previous ZIP is preserved."
+                            if (error is com.nikgapps.app.analytics.BuildCompletionException) {
+                                logs += error.message!!
+                                saveFailure = null; pendingSource = null; stage = BuildStage.FAILED
+                            } else {
+                                logs += "Unable to save ZIP: ${error.message}"
+                                saveFailure = "Unable to save ZIP: ${error.message}. Your previous ZIP is preserved."
+                            }
                         }
                     }
                 }) { Text("Keep both", style = MaterialTheme.typography.labelLarge) }
@@ -402,8 +407,13 @@ fun BuildZipScreen(projectId: String, navController: NavHostController, latestRe
                         }.onFailure { error ->
                             publishing = false
                             if (error is kotlinx.coroutines.CancellationException) throw error
-                            logs += "Unable to replace ZIP: ${error.message}"
-                            saveFailure = "Unable to replace ZIP: ${error.message}. Your previous ZIP is preserved."
+                            if (error is com.nikgapps.app.analytics.BuildCompletionException) {
+                                logs += error.message!!
+                                saveFailure = null; pendingSource = null; stage = BuildStage.FAILED
+                            } else {
+                                logs += "Unable to replace ZIP: ${error.message}"
+                                saveFailure = "Unable to replace ZIP: ${error.message}. Your previous ZIP is preserved."
+                            }
                         }
                     }
                 }) { Text("Replace", style = MaterialTheme.typography.labelLarge) }

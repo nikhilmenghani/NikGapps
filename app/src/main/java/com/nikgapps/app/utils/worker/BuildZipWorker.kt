@@ -1,9 +1,17 @@
 package com.nikgapps.app.utils.worker
 
+import com.nikgapps.app.analytics.BuildCompletionException
+import com.nikgapps.app.analytics.BuildCompletionReporter
+import com.nikgapps.app.analytics.BuildAnalyticsIdentity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.ServiceInfo
+import android.os.SystemClock
 import android.text.format.DateFormat
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
@@ -27,10 +35,12 @@ import java.util.Date
 class BuildZipWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     private val projectId = inputData.getString(KEY_PROJECT_ID).orEmpty()
     private val logFile = logFile(applicationContext, id.toString())
+    private var lastNotificationUpdate = 0L
 
     override suspend fun doWork(): Result = RegistryCache.withLease { runBuild() }
     private suspend fun runBuild(): Result {
         setForeground(foreground("Preparing build", 0, 0))
+        lastNotificationUpdate = SystemClock.elapsedRealtime()
         logFile.parentFile?.mkdirs(); logFile.writeText("")
         val verifiedIdentity = try {
             progress("Verifying GitHub account", 0, 0)
@@ -62,6 +72,10 @@ class BuildZipWorker(context: Context, params: WorkerParameters) : CoroutineWork
             try { SafeFilePublication.validZip(pending) } catch (error: Exception) {
                 return failure("Saved operation output is corrupt. Start a new build explicitly.", error)
             }
+            try {
+                confirmCompletion(pending, project.selectedAppIds.size, BuildAnalyticsIdentity(checkNotNull(creatorUsername)))
+            } catch (cancelled: CancellationException) { throw cancelled
+            } catch (error: BuildCompletionException) { return completionFailure(error) }
             return Result.success(workDataOf(KEY_PENDING_SOURCE to path, KEY_EXISTING_NAME to pending.name))
         }
         val quotaStatus = quota.status()
@@ -127,7 +141,7 @@ class BuildZipWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 completed++
                 progress("Prepared ${pkg.catalogPackage.name}", completed, packageTotal)
             }
-            progress("Assembling flashable ZIP", completed, packageTotal)
+            progress(ASSEMBLING_LABEL, completed, packageTotal, phaseChanged = true)
             GitHubBuildAuth.requireBuildAccess()
             val primarySet = metadata.appSets.appSets.firstOrNull { it.id == project.selectedAppSetId }
                 ?: metadata.appSets.appSets.first()
@@ -153,7 +167,9 @@ class BuildZipWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 output.delete()
                 throw error
             }
-            progress("Saving ZIP to Downloads/NikGapps", completed, packageTotal)
+            progress(FINALIZING_LABEL, completed, packageTotal, phaseChanged = true)
+            confirmCompletion(output, project.selectedAppIds.size, BuildAnalyticsIdentity(checkNotNull(creatorUsername)))
+            progress(SAVING_LABEL, completed, packageTotal, phaseChanged = true)
             val publisher = ZipPublisher(applicationContext)
             if (publisher.exists(output.name)) {
                 log("A ZIP named ${output.name} already exists")
@@ -171,6 +187,7 @@ class BuildZipWorker(context: Context, params: WorkerParameters) : CoroutineWork
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
+            if (error is BuildCompletionException) return completionFailure(error)
             if (error is GitHubBuildAuth.AuthException) {
                 return authFailure(error.message ?: "GitHub sign-in is required before building a ZIP.")
             }
@@ -178,11 +195,30 @@ class BuildZipWorker(context: Context, params: WorkerParameters) : CoroutineWork
         }
     }
 
-    private suspend fun progress(label: String, completed: Int, total: Int, percent: Int = -1) {
+    private suspend fun confirmCompletion(source: File, count: Int, identity: BuildAnalyticsIdentity) {
+        val caller = currentCoroutineContext()
+        withContext(Dispatchers.IO) {
+            BuildCompletionReporter.confirm(applicationContext, source, count, id.toString(), identity) { caller.ensureActive() }
+        }
+    }
+
+    private fun completionFailure(error: BuildCompletionException): Result {
+        log(error.message!!)
+        return Result.failure(workDataOf(KEY_ERROR to error.message, KEY_ERROR_CODE to error.code,
+            KEY_LOG_VERSION to logFile.length()))
+    }
+
+    private suspend fun progress(label: String, completed: Int, total: Int, percent: Int = -1,
+        phaseChanged: Boolean = false) {
         log(label)
         setProgress(workDataOf(KEY_LABEL to label, KEY_COMPLETED to completed,
             KEY_TOTAL to total, KEY_PERCENT to percent, KEY_LOG_VERSION to logFile.length()))
-        setForeground(foreground(label, completed, total))
+        val now = SystemClock.elapsedRealtime()
+        // Cached packages can generate several updates per frame. Leave room for phase changes.
+        if (phaseChanged || now - lastNotificationUpdate >= 1_000L) {
+            setForeground(foreground(label, completed, total, percent))
+            lastNotificationUpdate = now
+        }
     }
 
     private fun log(message: String) {
@@ -201,16 +237,17 @@ class BuildZipWorker(context: Context, params: WorkerParameters) : CoroutineWork
             KEY_LOG_VERSION to logFile.length()))
     }
 
-    private fun foreground(label: String, completed: Int, total: Int): ForegroundInfo {
+    private fun foreground(label: String, completed: Int, total: Int, percent: Int = -1): ForegroundInfo {
         val manager = applicationContext.getSystemService(NotificationManager::class.java)
         if (android.os.Build.VERSION.SDK_INT >= 26)
             manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, "ZIP builds", NotificationManager.IMPORTANCE_LOW))
+        val overall = overallBuildProgress(label, completed, total, percent.takeIf { it >= 0 }?.div(100f))
         val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle("Building NikGapps ZIP")
             .setContentText(label).setOnlyAlertOnce(true).setOngoing(true)
             .setContentIntent(NotificationUtility.openAppIntent(applicationContext))
-            .setProgress(total.coerceAtLeast(1), completed.coerceAtLeast(0), total <= 0).build()
+            .setProgress(100, overall?.let { kotlin.math.round(it * 100).toInt() } ?: 0, overall == null).build()
         return ForegroundInfo(
             NOTIFICATION_ID,
             notification,
@@ -219,6 +256,19 @@ class BuildZipWorker(context: Context, params: WorkerParameters) : CoroutineWork
     }
 
     companion object {
+        private const val ASSEMBLING_LABEL = "Assembling flashable ZIP"
+        private const val FINALIZING_LABEL = "Finalizing ZIP"
+        private const val SAVING_LABEL = "Saving ZIP to Downloads/NikGapps"
+
+        internal fun overallBuildProgress(label: String, completed: Int, total: Int, packageProgress: Float?): Float? =
+            when (label) {
+                ASSEMBLING_LABEL -> 0.95f
+                FINALIZING_LABEL -> 0.97f
+                SAVING_LABEL -> 0.98f
+                else -> if (total <= 0) null else
+                    (0.9f * (completed + (packageProgress ?: 0f)) / total).coerceIn(0f, 0.9f)
+            }
+
         const val KEY_PROJECT_ID = "project_id"
         const val KEY_LATEST_RELEASE = "latest_release"
         const val KEY_COMPRESSED = "compressed"
@@ -229,6 +279,7 @@ class BuildZipWorker(context: Context, params: WorkerParameters) : CoroutineWork
         const val KEY_PERCENT = "percent"
         const val KEY_LOCATION = "location"
         const val KEY_ERROR = "error"
+        const val KEY_ERROR_CODE = "error_code"
         const val KEY_AUTH_ERROR = "auth_error"
         const val KEY_LOG_VERSION = "log_version"
         const val KEY_PENDING_SOURCE = "pending_source"

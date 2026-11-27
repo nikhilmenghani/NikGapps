@@ -846,7 +846,7 @@ fun ProjectScreen(projectId: String, autoBuild: Boolean = false, navController: 
                                         )
                                     }
                                     Text(
-                                        "Successful ZIP builds are reported to PostHog with your GitHub username, device ID and build details.",
+                                        "Successful ZIP builds are reported with your GitHub username, device ID and build details. Reports are retried automatically if the service is unavailable.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )

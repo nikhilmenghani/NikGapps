@@ -39,24 +39,6 @@ object AppAnalytics {
         initialized = true
     }
 
-    fun zipCreationSucceeded(
-        zipName: String,
-        packageCount: Int,
-        sizeBytes: Long,
-        conflictResolution: String,
-        identity: BuildAnalyticsIdentity? = null
-    ) = capture(
-        "zip_creation_succeeded",
-        mapOf(
-            "zip_name" to zipName,
-            "package_count" to packageCount,
-            "size_bytes" to sizeBytes,
-            "size_mb" to sizeBytes.toDouble() / 1_048_576,
-            "conflict_resolution" to conflictResolution,
-            "location" to "Downloads/NikGapps"
-        ), identity
-    )
-
     fun zipCreationFailed(
         zipName: String,
         packageCount: Int,

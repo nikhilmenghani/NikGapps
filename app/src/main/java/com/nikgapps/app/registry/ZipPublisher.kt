@@ -15,7 +15,11 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
-class ZipPublisher(private val context: Context, private val checkpoint: (String) -> Unit = {}) {
+class ZipPublisher(private val context: Context,
+    private val confirmCompletion: (File, Int, String, BuildAnalyticsIdentity, () -> Unit) -> Unit = { source, count, operation, identity, active ->
+        com.nikgapps.app.analytics.BuildCompletionReporter.confirm(context, source, count, operation, identity, active)
+    },
+    private val checkpoint: (String) -> Unit = {}) {
     enum class ConflictResolution { REPLACE, RENAME }
 
     fun exists(fileName: String): Boolean = existingUri(fileName) != null
@@ -48,6 +52,7 @@ class ZipPublisher(private val context: Context, private val checkpoint: (String
         }
         require(source.name == File(source.name).name && source.isFile)
         SafeFilePublication.validZip(source) { caller.ensureActive() }
+        confirmCompletion(source, packageCount, operationId ?: "staged:${source.parentFile!!.name}", identity) { caller.ensureActive() }
         val fileName = when {
             !exists(source.name) -> source.name
             conflictResolution == ConflictResolution.REPLACE -> source.name
@@ -63,9 +68,6 @@ class ZipPublisher(private val context: Context, private val checkpoint: (String
             }, checkpoint = { caller.ensureActive() })
             AppDiagnostics.info("publication", "completed", mapOf("file" to source.name,
                 "bytes" to source.length(), "destination" to "Downloads/NikGapps"))
-            AppAnalytics.zipCreationSucceeded(
-                fileName, packageCount, source.length(), conflictResolution.name.lowercase(), identity
-            )
             return@synchronized completePublication(output.absolutePath, operationId)
         }
         val previous = if (conflictResolution == ConflictResolution.REPLACE) existingUri(fileName) else null
@@ -113,9 +115,6 @@ class ZipPublisher(private val context: Context, private val checkpoint: (String
             journal.edit().clear().commit()
             AppDiagnostics.info("publication", "completed", mapOf("file" to source.name,
                 "bytes" to source.length(), "destination" to "Downloads/NikGapps"))
-            AppAnalytics.zipCreationSucceeded(
-                fileName, packageCount, source.length(), conflictResolution.name.lowercase(), identity
-            )
             return@synchronized location
         } catch (e: Exception) {
             AppDiagnostics.failure("publication", "failed", e, mapOf("file" to source.name))

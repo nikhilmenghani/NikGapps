@@ -6,6 +6,7 @@
 
 ## Build allowances
 
+- [x] **Confirm build reports before completion when the service is available:** persist one report per build operation and check its delivery result before publishing. Temporary outages defer reporting to automatic background retries and do not block builds. Explicit rejection removes the staged ZIP and shows `NG-BUILD-101` (`NG-BUILD-102` if cleanup fails), preserving any previous ZIP. Reports accepted after a retry reuse the original event identity.
 - [ ] **Restore and enforce allowances after reinstall:** use a trusted remote build ledger keyed by the full, versioned Android-ID-derived `device_id`, with verified GitHub account association where available. The Virtual MAC is a short display value and must not be a unique key or credential. Current quotas remain installation-local; PostHog events alone are not an authoritative quota service. Handle retries, concurrent builds, offline failures, signing-key changes and factory resets explicitly. Do not ship privileged credentials in the APK.
 
 ## Package downloads
