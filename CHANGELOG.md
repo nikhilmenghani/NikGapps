@@ -3,7 +3,9 @@
 ## 0.83
 - Show package release notes in the expanded announcement when the dates match.
 - Extend Liquid glass styling to release announcements and Project updates.
-- Open NikGapps from ZIP build notifications and track app update downloads in the notification shade.
+- Open NikGapps directly from ZIP build notifications.
+- Download app updates through your browser, without requiring app installation access.
+- Refine outdated-project gestures and animations, and smooth the startup logo transition.
 
 ## 0.82
 - Refresh the NikGapps logo, startup and permissions screens. Refine project cards and add a Home theme toggle.
