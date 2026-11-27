@@ -6,7 +6,6 @@ import android.provider.Settings
 import com.nikgapps.app.data.PermissionInfo
 
 object PermissionConstants {
-    const val INSTALL_APPS = "Install Unknown Apps"
     const val STORAGE = "Storage"
     const val NOTIFICATIONS = "Notifications"
 //    const val LOCATION = "Location"
@@ -40,11 +39,5 @@ object PermissionConstants {
 //            permission = arrayOf(Manifest.permission.ACCESS_FINE_LOCATION),
 //            rationale = "Location permission is required to access your location."
 //        ),
-            put(INSTALL_APPS, PermissionInfo(
-                permission = arrayOf(Manifest.permission.REQUEST_INSTALL_PACKAGES),
-                rationale = "Install the NikGapps updates you choose.",
-                action = if (Build.VERSION.SDK_INT >= 26) Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES
-                    else Settings.ACTION_SECURITY_SETTINGS
-            ))
         }
 }

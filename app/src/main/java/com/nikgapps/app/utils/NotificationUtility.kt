@@ -1,5 +1,7 @@
 package com.nikgapps.app.utils
 
+import com.nikgapps.app.update.UpdateActionReceiver
+
 import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -16,7 +18,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.nikgapps.R
 import com.nikgapps.MainActivity
-import com.nikgapps.app.update.UpdateActionReceiver
 
 object NotificationUtility {
 
@@ -106,7 +107,7 @@ object NotificationUtility {
         context, updateNotification(context)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setContentTitle("NikGapps v$version is available")
-            .setContentText("Download the app update to install it.")
+            .setContentText("Open the APK download in your browser.")
             .addAction(android.R.drawable.stat_sys_download, "Update", downloadIntent(context, version))
     )
 
@@ -124,32 +125,26 @@ object NotificationUtility {
         context, updateNotification(context)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle("Couldn't download NikGapps v$version")
-            .setContentText("Tap Retry to download the update again.")
-            .addAction(android.R.drawable.stat_sys_download, "Retry", downloadIntent(context, version))
+            .setContentText("Tap Update to open the APK download in your browser.")
+            .addAction(android.R.drawable.stat_sys_download, "Update", downloadIntent(context, version))
     )
 
-    fun showUpdateReady(context: Context, version: String) {
-        val intent = Intent(context, MainActivity::class.java).apply {
-            action = UpdateActionReceiver.ACTION_INSTALL
-            putExtra(UpdateActionReceiver.EXTRA_VERSION, version)
-            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-        }
-        val action = PendingIntent.getActivity(context, version.hashCode(), intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        postUpdate(context, updateNotification(context)
-            .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle("NikGapps v$version is ready")
-            .setContentText("Tap to review and install")
-            .setContentIntent(action).addAction(android.R.drawable.stat_sys_download_done, "Install", action)
-            .setAutoCancel(true))
+    // Compatibility for an update worker persisted by an older app version.
+    fun showUpdateReady(context: Context, version: String) = showUpdateAvailable(context, version)
+
+    private fun downloadIntent(context: Context, version: String): PendingIntent = PendingIntent.getActivity(
+        context, version.hashCode(), runCatching { com.nikgapps.app.update.AppUpdateBrowser.intent(context, version) }.getOrElse {
+            Intent(context, MainActivity::class.java).apply {
+                action = UpdateActionReceiver.ACTION_DOWNLOAD
+                putExtra(UpdateActionReceiver.EXTRA_VERSION, version)
+            }
+        },
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
+    fun clearUpdateNotification(context: Context) {
+        NotificationManagerCompat.from(context).cancel(UPDATE_NOTIFICATION_ID)
     }
-
-    private fun downloadIntent(context: Context, version: String): PendingIntent = PendingIntent.getBroadcast(
-        context, version.hashCode(), Intent(context, UpdateActionReceiver::class.java).apply {
-            action = UpdateActionReceiver.ACTION_DOWNLOAD
-            putExtra(UpdateActionReceiver.EXTRA_VERSION, version)
-        }, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-    )
 
     private fun updateNotification(context: Context) = NotificationCompat.Builder(context, UPDATE_CHANNEL_ID)
         .setContentIntent(openAppIntent(context)).setOnlyAlertOnce(true)

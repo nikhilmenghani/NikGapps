@@ -3,22 +3,14 @@ package com.nikgapps.app.update
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 
 class UpdateActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != ACTION_DOWNLOAD) return
         val version = intent.getStringExtra(EXTRA_VERSION) ?: return
-        val pendingResult = goAsync()
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                AppUpdateManager.downloadFromNotification(context.applicationContext, version)
-            } finally {
-                pendingResult.finish()
-            }
-        }
+        if (AppUpdateManager.isValidVersion(version))
+            com.nikgapps.app.utils.NotificationUtility.showUpdateAvailable(context, version)
+
     }
 
     companion object {

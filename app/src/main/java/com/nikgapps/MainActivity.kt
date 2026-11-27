@@ -11,7 +11,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.lifecycle.lifecycleScope
 import com.nikgapps.app.presentation.theme.NikGappsTheme
 import com.nikgapps.app.presentation.ui.component.LocalSystemStartupLogo
 import com.nikgapps.app.presentation.navigation.ScreenNavigator
@@ -23,11 +22,8 @@ import com.nikgapps.app.update.AppUpdateManager
 import com.nikgapps.app.update.UpdateActionReceiver
 import com.nikgapps.app.analytics.AppAnalytics
 import com.nikgapps.app.utils.AppDiagnostics
-import com.nikgapps.dumps.installApk
 import android.widget.Toast
-import kotlinx.coroutines.launch
 import java.io.File
-import kotlin.getValue
 
 class MainActivity : ComponentActivity() {
 
@@ -41,6 +37,7 @@ class MainActivity : ComponentActivity() {
             "app_version" to BuildConfig.VERSION_NAME,
             "android_api" to Build.VERSION.SDK_INT
         ))
+        if (handleUpdateIntent(intent)) { finish(); return }
         if (Permissions.hasAllRequiredPermissions(this)) {
             val startupIcon = mutableStateOf<ImageBitmap?>(null)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -79,7 +76,6 @@ class MainActivity : ComponentActivity() {
             startActivity(Intent(this, PermissionsActivity::class.java))
             finish()
         }
-        handleUpdateIntent(intent)
     }
 
     override fun onStart() {
@@ -90,31 +86,18 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleUpdateIntent(intent)
     }
 
-    private fun handleUpdateIntent(updateIntent: Intent) {
-        when (updateIntent.action) {
-            UpdateActionReceiver.ACTION_DOWNLOAD -> {
-                val version = updateIntent.getStringExtra(UpdateActionReceiver.EXTRA_VERSION) ?: return
-                lifecycleScope.launch {
-                    AppUpdateManager.downloadFromNotification(applicationContext, version)
-                }
-            }
-            UpdateActionReceiver.ACTION_INSTALL -> {
-                val version = updateIntent.getStringExtra(UpdateActionReceiver.EXTRA_VERSION)
-                    ?: updateIntent.getStringExtra(UpdateActionReceiver.EXTRA_APK_PATH)?.let {
-                        File(it).name.removePrefix("NikGapps-v").removeSuffix(".apk")
-                    }
-                if (version != null && AppUpdateManager.isValidVersion(version)) {
-                    val apk = runCatching { AppUpdateManager.downloadedApk(this, version) }.getOrNull()
-                    if (apk != null) installApk(this, apk.absolutePath)
-                    else Toast.makeText(this, "Update file is unavailable", Toast.LENGTH_SHORT).show()
-                }
-            }
-            else -> return
-        }
+    private fun handleUpdateIntent(updateIntent: Intent): Boolean {
+        if (updateIntent.action !in setOf(UpdateActionReceiver.ACTION_DOWNLOAD, UpdateActionReceiver.ACTION_INSTALL)) return false
+        val version = updateIntent.getStringExtra(UpdateActionReceiver.EXTRA_VERSION)
+            ?: updateIntent.getStringExtra(UpdateActionReceiver.EXTRA_APK_PATH)?.let {
+                File(it).name.removePrefix("NikGapps-v").removeSuffix(".apk")
+            } ?: com.nikgapps.app.utils.network.VersionFetcher.lastKnownVersion()
         updateIntent.action = null
+        if (version != null) com.nikgapps.app.update.AppUpdateBrowser.open(this, version)
+        else Toast.makeText(this, "Check for updates again to get the latest download.", Toast.LENGTH_SHORT).show()
+        return true
     }
 
     fun restartActivity() {

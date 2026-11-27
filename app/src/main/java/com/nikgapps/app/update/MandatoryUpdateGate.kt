@@ -1,5 +1,9 @@
 package com.nikgapps.app.update
 
+import androidx.compose.runtime.setValue
+
+import androidx.compose.runtime.getValue
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -12,42 +16,27 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.SystemUpdateAlt
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ElevatedCard
-import androidx.compose.material3.FilledTonalButton
+import com.nikgapps.app.presentation.ui.component.GlassSurface
+import com.nikgapps.app.presentation.ui.component.GlassButton
+import androidx.compose.material3.HorizontalDivider
+import com.nikgapps.app.presentation.ui.component.GlassTonalButton as FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import com.nikgapps.app.presentation.ui.component.GlassTonalButton as OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.work.WorkInfo
-import androidx.work.WorkManager
-import com.nikgapps.app.utils.constants.ApplicationConstants
 import com.nikgapps.app.utils.network.VersionFetcher
-import com.nikgapps.app.utils.worker.DownloadWorker
 import com.nikgapps.dumps.getCurrentVersion
-import com.nikgapps.dumps.installApk
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.onEach
-import java.util.UUID
 
 @Composable
 fun MandatoryUpdateGate(
@@ -57,14 +46,10 @@ fun MandatoryUpdateGate(
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val scope = rememberCoroutineScope()
     val currentVersion = remember { getCurrentVersion(context) }
     var checking by remember(enabled) { mutableStateOf(enabled) }
     var latestVersion by remember(enabled) { mutableStateOf<String?>(null) }
     var updateChangelog by remember(enabled) { mutableStateOf<List<ChangelogEntry>>(emptyList()) }
-    var downloadId by remember { mutableStateOf<UUID?>(null) }
-    var downloadState by remember { mutableStateOf<WorkInfo.State?>(null) }
 
     LaunchedEffect(enabled) {
         if (!enabled) return@LaunchedEffect
@@ -77,18 +62,6 @@ fun MandatoryUpdateGate(
             )
         }
         checking = false
-    }
-
-    LaunchedEffect(downloadId) {
-        val id = downloadId ?: return@LaunchedEffect
-        val manager = WorkManager.getInstance(context)
-        val info = manager.getWorkInfoByIdFlow(id).filterNotNull()
-            .onEach { downloadState = it.state }.first { it.state.isFinished }
-        if (info.state == WorkInfo.State.SUCCEEDED && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-            info.outputData.getString(DownloadWorker.OUTPUT_APK_PATH_KEY)?.let { path ->
-                installApk(context, path)
-            }
-        }
     }
 
     val updateRequired = enabled && latestVersion?.let {
@@ -107,21 +80,8 @@ fun MandatoryUpdateGate(
                 currentVersion = currentVersion,
                 latestVersion = latestVersion,
                 changelog = updateChangelog,
-                downloadState = downloadState,
                 onUpdate = {
-                    val version = latestVersion ?: return@MandatoryUpdateScreen
-                    downloadState = WorkInfo.State.ENQUEUED
-                    scope.launch {
-                        try {
-                            downloadId = AppUpdateManager.enqueueDownload(
-                                context, version, ApplicationConstants.getNikGappsAppDownloadUrl(version)
-                            )
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (_: Exception) {
-                            downloadState = WorkInfo.State.FAILED
-                        }
-                    }
+                    latestVersion?.let { AppUpdateBrowser.open(context, it) }
                 },
                 onOpenSettings = onOpenSettings
             )
@@ -130,18 +90,16 @@ fun MandatoryUpdateGate(
 }
 
 @Composable
-private fun MandatoryUpdateScreen(
+internal fun MandatoryUpdateScreen(
     checking: Boolean,
     currentVersion: String,
     latestVersion: String?,
     changelog: List<ChangelogEntry>,
-    downloadState: WorkInfo.State?,
     onUpdate: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     var showChangelog by remember { mutableStateOf(false) }
-    val downloading = downloadState == WorkInfo.State.ENQUEUED || downloadState == WorkInfo.State.RUNNING
     Surface(
         modifier = Modifier.fillMaxSize().clickable(
             interactionSource = interactionSource,
@@ -152,19 +110,17 @@ private fun MandatoryUpdateScreen(
         contentColor = MaterialTheme.colorScheme.onBackground
     ) {
         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-            ElevatedCard(
+            GlassSurface(
                 modifier = Modifier.fillMaxWidth().widthIn(max = 520.dp),
                 shape = MaterialTheme.shapes.extraLarge,
-                colors = CardDefaults.elevatedCardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                )
+                color = MaterialTheme.colorScheme.surfaceContainerHigh
             ) {
                 Column(
                     Modifier.padding(horizontal = 28.dp, vertical = 36.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(20.dp)
                 ) {
-                    if (checking || downloading) CircularProgressIndicator()
+                    if (checking) CircularProgressIndicator()
                     else Icon(Icons.Outlined.SystemUpdateAlt, null)
                     Text(
                         if (checking) "Checking for updates..." else "Update required",
@@ -173,21 +129,22 @@ private fun MandatoryUpdateScreen(
                     )
                     Text(
                         if (checking) "Confirming that NikGapps is up to date."
-                        else "NikGapps $latestVersion is available. Update from $currentVersion to continue.",
+                        else "NikGapps $latestVersion is available. Download it in your browser to update from $currentVersion and continue.",
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     if (!checking) {
                         FilledTonalButton(
                             onClick = { showChangelog = true },
                             modifier = Modifier.fillMaxWidth()
                         ) { Text("What’s new") }
-                        FilledTonalButton(
+                        GlassButton(
                             onClick = onUpdate,
-                            enabled = !downloading,
+                            enabled = !checking,
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text(if (downloading) "Downloading..." else "Update now") }
+                        ) { Text("Update now") }
                     }
                     OutlinedButton(onClick = onOpenSettings, modifier = Modifier.fillMaxWidth()) {
                         Text("NikGapps settings")

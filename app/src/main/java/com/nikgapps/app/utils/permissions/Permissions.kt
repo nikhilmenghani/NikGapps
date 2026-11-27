@@ -35,10 +35,6 @@ object Permissions {
 //        if (ApplicationMode.isInPreviewMode()) return true // Allow preview mode to skip permissions
         val permissions = permissionMap[permissionName]?.permission ?: return false
         return when (permissionName) {
-            PermissionConstants.INSTALL_APPS -> {
-                Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
-                    context.packageManager.canRequestPackageInstalls()
-            }
             PermissionConstants.STORAGE -> {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     Environment.isExternalStorageManager()

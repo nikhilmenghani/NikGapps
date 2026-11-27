@@ -5,7 +5,6 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
-import com.nikgapps.BuildConfig
 import java.text.SimpleDateFormat
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -15,7 +14,6 @@ import java.util.Locale
 import java.util.TimeZone
 
 object ApplicationConstants {
-    const val REQUEST_INSTALL_UNKNOWN_APPS = 1234
     @SuppressLint("SdCardPath")
     const val NIKGAPPS_HOME_DIR = "/sdcard/NikGapps"
 

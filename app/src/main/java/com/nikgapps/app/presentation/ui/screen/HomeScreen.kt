@@ -1,5 +1,9 @@
 package com.nikgapps.app.presentation.ui.screen
 
+import androidx.compose.runtime.setValue
+
+import androidx.compose.runtime.getValue
+
 import com.nikgapps.app.presentation.ui.component.AppIcons
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -36,7 +40,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawWithContent
 import kotlin.math.roundToInt
@@ -46,7 +49,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -59,13 +61,10 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Close
@@ -73,15 +72,9 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.Memory
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import com.nikgapps.app.data.canCreateProject
 import com.nikgapps.app.data.REGULAR_PROJECT_LIMIT
@@ -107,7 +100,6 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -116,15 +108,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import com.nikgapps.app.presentation.ui.component.GlassTonalButton as FilledTonalButton
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.key
@@ -139,11 +126,9 @@ import com.nikgapps.app.registry.projectsInDisplayOrder
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.nikgapps.app.presentation.navigation.CREATE_PROJECT_REQUEST
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -163,10 +148,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.navigation.NavHostController
-import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.nikgapps.MainActivity
-import com.nikgapps.App.Companion.globalClass
 import com.nikgapps.app.data.AndroidVersion
 import com.nikgapps.app.data.Architecture
 import com.nikgapps.app.data.BuildProject
@@ -186,26 +169,20 @@ import com.nikgapps.app.registry.CatalogRepository
 import com.nikgapps.app.registry.catalogAndroidVersion
 import com.nikgapps.app.registry.duplicateCurrentProject
 import com.nikgapps.app.registry.unavailableProjectPackages
-import com.nikgapps.app.utils.constants.ApplicationConstants.getNikGappsAppDownloadUrl
 import com.nikgapps.app.utils.AppDiagnostics
-import com.nikgapps.app.update.AppUpdateManager
 import com.nikgapps.app.update.ChangelogDialog
 import com.nikgapps.app.update.ChangelogEntry
 import com.nikgapps.app.update.ChangelogRepository
 import com.nikgapps.app.update.ChangelogReadState
-import com.nikgapps.app.utils.extensions.navigateWithState
 import com.nikgapps.app.utils.network.VersionFetcher.fetchLatestVersion
 import com.nikgapps.app.utils.network.VersionFetcher
 import com.nikgapps.app.utils.network.VersionFetcher.isNewer
-import com.nikgapps.app.utils.worker.DownloadWorker
 import com.nikgapps.dumps.getCurrentVersion
-import com.nikgapps.dumps.installApk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -223,7 +200,6 @@ fun HomeScreen(navController: NavHostController, floatingBarBottomPadding: Dp = 
     val currentVersion = remember { getCurrentVersion(context) }
     var latestVersion by remember { mutableStateOf(currentVersion) }
     var isLatestVersion by remember { mutableStateOf(true) }
-    var isDownloading by remember { mutableStateOf(false) }
     var updateChangelog by remember { mutableStateOf<List<ChangelogEntry>>(emptyList()) }
     var showUpdateChangelog by remember { mutableStateOf(false) }
     var showMoreOptions by remember { mutableStateOf(false) }
@@ -399,29 +375,7 @@ fun HomeScreen(navController: NavHostController, floatingBarBottomPadding: Dp = 
 
     fun downloadUpdate() {
         showUpdateChangelog = false
-        isDownloading = true
-        projectScope.launch {
-            try {
-                val workId = AppUpdateManager.enqueueDownload(context, latestVersion, getNikGappsAppDownloadUrl(latestVersion))
-                val info = workManager.getWorkInfoByIdFlow(workId).filterNotNull().first { it.state.isFinished }
-                if (info.state == WorkInfo.State.SUCCEEDED) {
-                    val apkPath = info.outputData.getString(DownloadWorker.OUTPUT_APK_PATH_KEY)
-                    if (apkPath != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                        context.packageManager.canRequestPackageInstalls() &&
-                        context.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
-                        installApk(context, apkPath)
-                    }
-                } else if (info.state == WorkInfo.State.FAILED) {
-                    Toast.makeText(context, "Failed to download update", Toast.LENGTH_LONG).show()
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                Toast.makeText(context, "Failed to download update", Toast.LENGTH_LONG).show()
-            } finally {
-                isDownloading = false
-            }
-        }
+        com.nikgapps.app.update.AppUpdateBrowser.open(context, latestVersion)
     }
 
         Scaffold(
@@ -440,7 +394,7 @@ fun HomeScreen(navController: NavHostController, floatingBarBottomPadding: Dp = 
                         if (!isLatestVersion) {
                             HomeUpdateIndicator(
                                 latestVersion = latestVersion,
-                                isDownloading = isDownloading,
+                                isDownloading = false,
                                 onClick = { showUpdateChangelog = true }
                             )
                         }
