@@ -1,6 +1,7 @@
 # NikGapps changelog
 
 ## 0.83
+- Improve ZIP build reliability, completion handling and recovery from temporary connection issues.
 - Show package release notes in the expanded announcement when the dates match.
 - Extend Liquid glass styling to release announcements and Project updates.
 - Open NikGapps directly from ZIP build notifications.
